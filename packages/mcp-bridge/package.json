@@ -1,11 +1,11 @@
 {
   "name": "layntra-mcp-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check auto-update.js && node --check bootstrap.js && node --check server.js",
+    "check": "node --check auto-update.js && node --check bootstrap.js && node --check relay-client.js && node --check server.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {}

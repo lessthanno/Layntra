@@ -7,11 +7,40 @@ import test from "node:test";
 
 const bridgeDir = path.resolve(import.meta.dirname, "..");
 
+function nextJsonLine(stream, child, label) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    let stderr = "";
+    const timeout = setTimeout(() => reject(new Error(
+      `${label} timed out; exit=${child.exitCode}; stderr=${stderr}`
+    )), 3_000);
+    const onStdout = (chunk) => {
+      output += chunk;
+      const line = output.split("\n").find(Boolean);
+      if (!line) return;
+      clearTimeout(timeout);
+      child.stdout.off("data", onStdout);
+      child.stderr.off("data", onStderr);
+      resolve(JSON.parse(line));
+    };
+    const onStderr = (chunk) => { stderr += chunk; };
+    stream.on("data", onStdout);
+    child.stderr.on("data", onStderr);
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      if (code === 0) return;
+      clearTimeout(timeout);
+      reject(new Error(`${label} exited with ${code}; stderr=${stderr}`));
+    }, { once: true });
+  });
+}
+
 test("bridge starts and answers MCP initialize without installed packages", async (t) => {
   const isolatedDir = await mkdtemp(path.join(tmpdir(), "layntra-bridge-"));
   const serverPath = path.join(isolatedDir, "server.mjs");
   await cp(path.join(bridgeDir, "server.js"), serverPath);
   await cp(path.join(bridgeDir, "figma-auto-launch.js"), path.join(isolatedDir, "figma-auto-launch.js"));
+  await cp(path.join(bridgeDir, "relay-client.js"), path.join(isolatedDir, "relay-client.js"));
 
   const child = spawn(process.execPath, [serverPath], {
     env: { ...process.env, LAYNTRA_PORT: "0", LAYNTRA_AUTO_LAUNCH: "0" },
@@ -51,7 +80,7 @@ test("bridge starts and answers MCP initialize without installed packages", asyn
 
   assert.equal(response.id, 1);
   assert.equal(response.result.serverInfo.name, "layntra");
-  assert.equal(response.result.serverInfo.version, "0.1.0");
+  assert.equal(response.result.serverInfo.version, "0.1.1");
   assert.ok(response.result.capabilities.tools);
 });
 
@@ -89,6 +118,58 @@ test("bridge advertises bounded generic design tools", async (t) => {
   assert.ok(undoLast.inputSchema.properties.expectedContext);
 });
 
+test("multiple MCP clients share one loopback bridge", async (t) => {
+  const primary = spawn(process.execPath, [path.join(bridgeDir, "server.js")], {
+    env: { ...process.env, LAYNTRA_PORT: "0", LAYNTRA_AUTO_LAUNCH: "0" },
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  t.after(() => primary.kill());
+
+  const port = await new Promise((resolve, reject) => {
+    let stderr = "";
+    const timeout = setTimeout(() => reject(new Error(`Primary startup timed out: ${stderr}`)), 3_000);
+    primary.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      const match = stderr.match(/127\.0\.0\.1:(\d+)/);
+      if (!match) return;
+      clearTimeout(timeout);
+      resolve(Number(match[1]));
+    });
+    primary.on("error", reject);
+  });
+
+  const secondary = spawn(process.execPath, [path.join(bridgeDir, "server.js")], {
+    env: { ...process.env, LAYNTRA_PORT: String(port), LAYNTRA_AUTO_LAUNCH: "0" },
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  t.after(() => secondary.kill());
+
+  let responsePromise = nextJsonLine(secondary.stdout, secondary, "secondary initialize");
+  secondary.stdin.write(`${JSON.stringify({
+    jsonrpc: "2.0",
+    id: 20,
+    method: "initialize",
+    params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "second-client", version: "1.0.0" } }
+  })}\n`);
+  let response = await responsePromise;
+  assert.equal(response.id, 20);
+  assert.equal(response.result.serverInfo.name, "layntra");
+
+  responsePromise = nextJsonLine(secondary.stdout, secondary, "secondary get_status");
+  secondary.stdin.write(`${JSON.stringify({
+    jsonrpc: "2.0",
+    id: 21,
+    method: "tools/call",
+    params: { name: "get_status", arguments: {} }
+  })}\n`);
+  response = await responsePromise;
+  const status = JSON.parse(response.result.content[0].text);
+  assert.equal(status.bridge, "ready");
+  assert.equal(status.transport, "local_loopback");
+  assert.equal(status.endpoint, `127.0.0.1:${port}`);
+  assert.equal(status.figmaPlugin, "not_connected");
+});
+
 test("status explains how to connect when Figma is not open", async (t) => {
   const child = spawn(process.execPath, [path.join(bridgeDir, "bootstrap.js")], {
     env: { ...process.env, LAYNTRA_PORT: "0", LAYNTRA_AUTO_LAUNCH: "0", LAYNTRA_AUTO_UPDATE: "0" },
@@ -118,7 +199,7 @@ test("status explains how to connect when Figma is not open", async (t) => {
   const status = JSON.parse(response.result.content[0].text);
   assert.equal(status.bridge, "ready");
   assert.equal(status.transport, "local_loopback");
-  assert.equal(status.endpoint, "127.0.0.1:3846");
+  assert.match(status.endpoint, /^127\.0\.0\.1:\d+$/);
   assert.equal(status.transportPolicy, "local_only");
   assert.equal(status.fallback, "none");
   assert.equal(status.autoLaunch.state, "disabled");

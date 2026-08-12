@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 import { createFigmaAutoLauncher } from "./figma-auto-launch.js";
+import { callPrimaryBridge } from "./relay-client.js";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.LAYNTRA_PORT || process.env.AI_POSTER_PORT || 3846);
@@ -18,6 +19,9 @@ const updateStatus = (() => {
     return { state: "invalid_status" };
   }
 })();
+let bridgeRole = "starting";
+let settleBridgeReady;
+const bridgeReady = new Promise((resolve) => { settleBridgeReady = resolve; });
 
 function activePluginOrNull() {
   return [...clients].find((socket) => socket.isFigmaPlugin && !socket.destroyed) || null;
@@ -130,7 +134,8 @@ function handleBridgeMessage(socket, raw) {
       return;
     }
     if (message.type === "controller-command") {
-      callPlugin(message.command, message.args)
+      Promise.resolve()
+        .then(() => callPlugin(message.command, message.args))
         .then((data) => sendFrame(socket, JSON.stringify({ requestId: message.requestId, ok: true, data })))
         .catch((error) => sendFrame(socket, JSON.stringify({ requestId: message.requestId, ok: false, error: error.message })));
       return;
@@ -196,11 +201,28 @@ httpServer.on("upgrade", (request, socket) => {
   socket.on("close", removeClient);
   socket.on("error", removeClient);
 });
+httpServer.on("error", (error) => {
+  if (error.code === "EADDRINUSE" && PORT !== 0) {
+    bridgeRole = "relay";
+    console.error(`Layntra bridge relay ready. Primary WebSocket: ws://${HOST}:${PORT}`);
+    settleBridgeReady();
+    return;
+  }
+  console.error(`Layntra bridge failed: ${error.message}`);
+  process.exitCode = 1;
+  settleBridgeReady();
+});
 httpServer.listen(PORT, HOST, () => {
+  bridgeRole = "primary";
   console.error(`Layntra bridge ready. WebSocket: ws://${HOST}:${httpServer.address().port}`);
+  settleBridgeReady();
   const startup = setTimeout(() => { void ensurePlugin(); }, 500);
   startup.unref?.();
 });
+
+function endpoint() {
+  return `${HOST}:${bridgeRole === "primary" ? httpServer.address().port : PORT}`;
+}
 
 const expectedContextSchema = {
   type: "object",
@@ -291,13 +313,43 @@ const tools = [
 
 async function toolCall(name, args = {}) {
   if (!tools.some((tool) => tool.name === name)) throw new Error(`Unknown tool: ${name}`);
+  await bridgeReady;
+  if (bridgeRole === "relay") {
+    if (name === "get_status") {
+      const transport = {
+        bridge: "ready",
+        bridgeRole: "relay",
+        transport: "local_loopback",
+        endpoint: endpoint(),
+        transportPolicy: "local_only",
+        fallback: "none",
+        autoLaunch: { state: "managed_by_primary", fallback: "none" },
+        automaticUpdate: updateStatus
+      };
+      try {
+        return {
+          ...transport,
+          figmaPlugin: "connected",
+          ...await callPrimaryBridge("get_context", {}, { host: HOST, port: PORT, timeoutMs: 3_500 })
+        };
+      } catch (error) {
+        if (!/not connected|Automatic launch did not complete|Timed out waiting for the primary/i.test(error.message)) throw error;
+        return {
+          ...transport,
+          figmaPlugin: "not_connected",
+          nextStep: "Resolve the primary bridge's local auto-launch state for Layntra for Figma. Hosted Figma MCP fallback is disabled."
+        };
+      }
+    }
+    return callPrimaryBridge(name, args, { host: HOST, port: PORT });
+  }
   if (name === "get_status") {
     await ensurePlugin();
     const pluginConnected = Boolean(activePluginOrNull());
     const transport = {
       bridge: "ready",
       transport: "local_loopback",
-      endpoint: "127.0.0.1:3846",
+      endpoint: endpoint(),
       transportPolicy: "local_only",
       fallback: "none",
       autoLaunch: autoLauncher.status(),
@@ -349,7 +401,8 @@ process.stdin.on("data", async (chunk) => {
     try {
       request = JSON.parse(line);
       if (request.method === "initialize") {
-        reply(request.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "layntra", version: "0.1.0" } });
+        await bridgeReady;
+        reply(request.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "layntra", version: "0.1.1" } });
       } else if (request.method === "tools/list") {
         reply(request.id, { tools });
       } else if (request.method === "tools/call") {

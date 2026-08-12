@@ -5,6 +5,13 @@ and semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-08-12
+
+### Fixed
+
+- Allow Codex Desktop, Codex CLI, and ChatGPT to share one local Layntra bridge
+  without a second MCP process exiting on `EADDRINUSE` before initialization.
+
 ### Added
 
 - Install-once automatic updates that safely fast-forward clean official

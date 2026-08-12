@@ -19,7 +19,7 @@ test("Codex metadata exposes only controlled Layntra prompts", async () => {
   const metadata = JSON.parse(await readFile(".codex-plugin/plugin.json", "utf8"));
   const mcp = JSON.parse(await readFile(".mcp.json", "utf8"));
   assert.equal(metadata.name, "layntra");
-  assert.equal(metadata.version, "0.1.0");
+  assert.equal(metadata.version, "0.1.1");
   assert.equal(metadata.interface.displayName, "Layntra");
   assert.equal(metadata.mcpServers, "./.mcp.json");
   assert.ok(metadata.interface.defaultPrompt.every((prompt) => prompt.startsWith("$layntra")));

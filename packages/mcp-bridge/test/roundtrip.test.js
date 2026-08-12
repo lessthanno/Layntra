@@ -137,6 +137,50 @@ test("MCP requests carry Layntra context through a simulated Figma plugin", asyn
   assert.equal(data.fileName, "Disposable E2E");
   assert.deepEqual(data.nodes, []);
 
+  const secondary = spawn(process.execPath, [path.join(bridgeDir, "server.js")], {
+    env: { ...process.env, LAYNTRA_PORT: String(port), LAYNTRA_AUTO_LAUNCH: "0" },
+    stdio: ["pipe", "pipe", "pipe"]
+  });
+  t.after(() => secondary.kill());
+  const nextSecondaryResponse = (label) => new Promise((resolve, reject) => {
+    let stdout = "";
+    let stderr = "";
+    const timeout = setTimeout(() => reject(new Error(
+      `Secondary MCP response timed out: ${label}; exit=${secondary.exitCode}; stderr=${stderr}`
+    )), 3_000);
+    const onStdout = (chunk) => {
+      stdout += chunk;
+      const line = stdout.split("\n").find(Boolean);
+      if (!line) return;
+      clearTimeout(timeout);
+      secondary.stdout.off("data", onStdout);
+      resolve(JSON.parse(line));
+    };
+    secondary.stdout.on("data", onStdout);
+    secondary.stderr.on("data", (chunk) => { stderr += chunk; });
+    secondary.on("error", reject);
+  });
+
+  commandReceived = nextCommand();
+  let secondaryResponse = nextSecondaryResponse("relayed get_document");
+  secondary.stdin.write(`${JSON.stringify({
+    jsonrpc: "2.0",
+    id: 14,
+    method: "tools/call",
+    params: { name: "get_document", arguments: {} }
+  })}\n`);
+  command = await commandReceived;
+  assert.equal(command.command, "get_document");
+  socket.write(maskedFrame(JSON.stringify({
+    type: "mcp-result",
+    requestId: command.requestId,
+    ok: true,
+    data: { fileName: "Relayed E2E", currentPage: { id: "0:1", name: "Page 1" }, nodes: [] }
+  })));
+  response = await secondaryResponse;
+  assert.equal(response.id, 14);
+  assert.equal(JSON.parse(response.result.content[0].text).fileName, "Relayed E2E");
+
   commandReceived = nextCommand();
   mcpResponse = nextMcpResponse("get_status connected");
   child.stdin.write(`${JSON.stringify({
@@ -163,7 +207,7 @@ test("MCP requests carry Layntra context through a simulated Figma plugin", asyn
   const status = JSON.parse(response.result.content[0].text);
   assert.equal(status.figmaPlugin, "connected");
   assert.equal(status.transport, "local_loopback");
-  assert.equal(status.endpoint, "127.0.0.1:3846");
+  assert.equal(status.endpoint, `127.0.0.1:${port}`);
   assert.equal(status.transportPolicy, "local_only");
   assert.equal(status.fallback, "none");
   assert.equal(status.autoLaunch.state, "connected");
