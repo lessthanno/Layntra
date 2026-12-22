@@ -11,6 +11,8 @@ ready. Every result remains editable in Figma.
 
 **Website:** [lessthanno.github.io/Layntra](https://lessthanno.github.io/Layntra/)
 
+Maintained by [Zihao Xiao (肖子浩 / Haozi)](https://lessthanno.github.io/) · AI Engineer · [日本語プロフィール](https://lessthanno.github.io/ja/)
+
 ## Install once, update automatically
 
 Clone Layntra once. The local Codex skill, bridge, and Figma companion then

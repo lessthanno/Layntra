@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use Layntra in your work, please cite this software."
+title: "Layntra"
+type: software
+authors:
+  - family-names: Xiao
+    given-names: Zihao
+    alias: lessthanno
+    website: https://lessthanno.github.io/
+url: "https://lessthanno.github.io/Layntra/"
+repository-code: "https://github.com/lessthanno/Layntra"
+license: MIT
+keywords: [figma, codex, mcp]
