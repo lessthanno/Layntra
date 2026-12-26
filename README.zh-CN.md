@@ -9,7 +9,7 @@ Layntra 是为产品经理和非技术用户准备的 Codex 插件。用 `$laynt
 
 **官网：** [lessthanno.github.io/Layntra](https://lessthanno.github.io/Layntra/)
 
-维护者 [肖子浩（Zihao Xiao / Haozi）](https://lessthanno.github.io/zh/) · AI 工程师 · [日本語プロフィール](https://lessthanno.github.io/ja/)
+维护者 [肖子浩（Zihao Xiao / Haozi）](https://xiaozihao.github.io/zh/) · AI 工程师 · [日本語プロフィール](https://xiaozihao.github.io/ja/)
 
 ## 安装一次，后续自动更新
 

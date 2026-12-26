@@ -11,7 +11,7 @@ ready. Every result remains editable in Figma.
 
 **Website:** [lessthanno.github.io/Layntra](https://lessthanno.github.io/Layntra/)
 
-Maintained by [Zihao Xiao (肖子浩 / Haozi)](https://lessthanno.github.io/) · AI Engineer · [日本語プロフィール](https://lessthanno.github.io/ja/)
+Maintained by [Zihao Xiao (肖子浩 / Haozi)](https://xiaozihao.github.io/) · AI Engineer · [日本語プロフィール](https://xiaozihao.github.io/ja/)
 
 ## Install once, update automatically
 
